@@ -20,3 +20,8 @@ on the generated prompt and reference images, as specified in the [scope](../../
 
 Rich copy includes the marked image even in speech-only mode. Plain text keeps the surrounding text.
 Read-aloud uses the image description at its position in the answer, defaulting to “Generiertes Bild”.
+
+## Word downloads
+
+Message and conversation downloads embed each reply's own marked image at its Markdown position.
+An earlier image used as input stays in its original reply.

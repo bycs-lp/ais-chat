@@ -1,7 +1,11 @@
 import {
   type DocumentImageReferences,
+  type DocumentImageSource,
+  getMarkdownDefinitions,
+  getMarkdownImageUrl,
   loadDocumentImage,
 } from '@shared/document-generation/document-images';
+import { createMarkdownProcessor } from '@shared/markdown';
 import { getCodeTitle } from '@shared/plot/code-block-meta';
 import type { ParagraphChild } from 'docx';
 import {
@@ -24,10 +28,7 @@ import { htmlPlugin } from 'remark-docx/plugins/html';
 import { imagePlugin } from 'remark-docx/plugins/image';
 import { latexPlugin } from 'remark-docx/plugins/latex';
 import { shikiPlugin } from 'remark-docx/plugins/shiki';
-import remarkGfm from 'remark-gfm';
-import RemarkMathPlugin from 'remark-math-extended';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
+import { SKIP, visit } from 'unist-util-visit';
 
 import {
   type ConversationExport,
@@ -249,20 +250,32 @@ const styledBlocksPlugin: RemarkDocxPlugin = async () => ({
   },
 });
 
-function createDocxOptions(imageReferences: DocumentImageReferences): DocxOptions {
-  const loadImage = async (reference: string) => {
-    // Rendered plots are embedded as data urls and must not be downscaled.
-    if (reference.startsWith('data:')) {
-      return (await fetch(reference)).arrayBuffer();
-    }
-    return (await loadDocumentImage(imageReferences.get(reference) ?? reference)).data;
+function documentImagesPlugin(imageReferences: DocumentImageReferences): RemarkDocxPlugin {
+  const requiredImageLoads: Promise<unknown>[] = [];
+  const embedImages = imagePlugin({
+    load: async (reference: string) => {
+      // Rendered plots are embedded as data URLs and must not be downscaled.
+      if (reference.startsWith('data:')) return (await fetch(reference)).arrayBuffer();
+      const source = imageReferences.get(reference) ?? reference;
+      const image = loadDocumentImage(source);
+      // remark-docx skips failed image loads. Propagate failures from required loaders.
+      if (typeof source === 'function') requiredImageLoads.push(image);
+      return (await image).data;
+    },
+  });
+  return async (context) => {
+    const result = await embedImages(context);
+    await Promise.all(requiredImageLoads);
+    return result;
   };
+}
 
+function createDocxOptions(imageReferences: DocumentImageReferences): DocxOptions {
   return {
     plugins: [
       htmlPlugin(),
       latexPlugin(),
-      imagePlugin({ load: loadImage }),
+      documentImagesPlugin(imageReferences),
       paddedCodeBlockPlugin,
       styledBlocksPlugin,
       highlightedBlockPlugin,
@@ -301,20 +314,11 @@ function createDocxOptions(imageReferences: DocumentImageReferences): DocxOption
   };
 }
 
-type MarkdownToDocxOptions = {
-  imageReferences?: DocumentImageReferences;
-};
-
-export async function markdownToDocxBlob(
-  exportDocument: ConversationExport,
-  options?: MarkdownToDocxOptions,
-): Promise<Blob> {
-  const processor = unified()
-    .use(remarkParse)
-    .use(RemarkMathPlugin)
-    .use(remarkGfm)
+export async function markdownToDocxBlob(exportDocument: ConversationExport): Promise<Blob> {
+  const imageReferences = new Map<string, DocumentImageSource>();
+  const processor = createMarkdownProcessor()
     .use(remarkPlotImages)
-    .use(remarkDocx, createDocxOptions(options?.imageReferences ?? new Map()));
+    .use(remarkDocx, createDocxOptions(imageReferences));
   const roots = exportDocument.markdownBlocks.map(({ markdown }) => {
     return processor.parse(markdown) as Root;
   });
@@ -324,7 +328,28 @@ export async function markdownToDocxBlob(
   const combinedRoot: Root = {
     type: 'root',
     children: processedRoots.flatMap((root, index): RootContent[] => {
-      if (!exportDocument.markdownBlocks[index]?.highlighted) {
+      const block = exportDocument.markdownBlocks[index];
+      const definitions = getMarkdownDefinitions(root);
+      // Resolve attachments and scope Markdown labels before merging the messages.
+      visit(root, (node, childIndex, parent) => {
+        const url = getMarkdownImageUrl(node, definitions);
+        if (url?.startsWith('attachment://') && parent && childIndex !== undefined) {
+          const source = block?.imageReferences?.get(url);
+          if (source === undefined) {
+            parent.children.splice(childIndex, 1);
+            return [SKIP, childIndex];
+          }
+          imageReferences.set(url, source);
+        }
+        if (
+          node.type === 'definition' ||
+          node.type === 'imageReference' ||
+          node.type === 'linkReference'
+        ) {
+          node.identifier = `${index}-${node.identifier}`;
+        }
+      });
+      if (!block?.highlighted) {
         return root.children;
       }
       const highlightedBlock: Blockquote = {

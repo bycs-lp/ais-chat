@@ -1,5 +1,17 @@
+import {
+  type DocumentImageReferences,
+  type DocumentImageSource,
+} from '@shared/document-generation/document-images';
+
 import type { ConversationDownloadFile } from '@/components/chat/conversation-download-context';
+import { getGeneratedImageId } from '@/types/ai-activity';
+import type { ChatMessage } from '@/types/chat';
+import {
+  addGeneratedImageReference,
+  isGeneratedImageFile,
+} from '@/utils/files/generated-image-references';
 import { isImageFile } from '@/utils/files/generic';
+import { getScaledImageUrl } from '@/utils/files/scaled-image';
 
 export const PARAGRAPH_SPACER = '\u200B';
 
@@ -8,16 +20,13 @@ function encodeMarkdownImageDestination(value: string) {
   return encodeURI(value).replaceAll('(', '%28').replaceAll(')', '%29');
 }
 
-export type ConversationExportMessage = {
-  id: string;
-  role: string;
-  content: string;
-  images: Array<{ alt: string; url: string }>;
-};
-
 export type ConversationExport = {
   /** Highlighted blocks are rendered on a colored background. */
-  markdownBlocks: Array<{ markdown: string; highlighted?: boolean }>;
+  markdownBlocks: Array<{
+    markdown: string;
+    highlighted?: boolean;
+    imageReferences?: DocumentImageReferences;
+  }>;
 };
 
 export type ConversationExportExercise = {
@@ -25,38 +34,18 @@ export type ConversationExportExercise = {
   description: string;
 };
 
-export function createConversationExportMessages({
-  messages,
-  fileMapping,
-  imageUrl = (file) => `/api/files/${file.id}/scaled-image?width=200&height=320`,
-}: {
-  messages: Array<
-    Pick<ConversationExportMessage, 'id' | 'role' | 'content'> & { createdAt?: Date }
-  >;
-  fileMapping: ReadonlyMap<string, ConversationDownloadFile[]>;
-  imageUrl?: (file: ConversationDownloadFile) => string;
-}): ConversationExportMessage[] {
-  return messages.map(({ id, role, content }) => ({
-    id,
-    role,
-    content,
-    images: (fileMapping.get(id) ?? [])
-      .filter((file) => isImageFile(file.name))
-      .map((file) => ({
-        alt: file.name,
-        url: imageUrl(file),
-      })),
-  }));
-}
-
 export function formatConversationExport({
   messages,
+  fileMapping,
+  imageUrl,
   createdAt,
   modelName,
   conversationTitle,
   exercise,
 }: {
-  messages: ConversationExportMessage[];
+  messages: Pick<ChatMessage, 'id' | 'role' | 'content' | 'activitySteps'>[];
+  fileMapping: ReadonlyMap<string, ConversationDownloadFile[]>;
+  imageUrl?: (file: ConversationDownloadFile) => string;
   createdAt: string;
   modelName: string;
   conversationTitle?: string;
@@ -84,15 +73,28 @@ export function formatConversationExport({
     );
   }
 
-  for (const { role, content, images } of messages) {
+  for (const { id, role, content, activitySteps } of messages) {
     markdownBlocks.push({ markdown: PARAGRAPH_SPACER });
     const messageHeading = role === 'user' ? 'Nutzer/in' : 'AIS.chat';
-    markdownBlocks.push({ markdown: `### ${messageHeading}:` }, { markdown: content });
+    const imageReferences = new Map<string, DocumentImageSource>();
     markdownBlocks.push(
-      ...images.map(({ alt, url }) => ({
-        markdown: `![${alt}](${encodeMarkdownImageDestination(url)})`,
-      })),
+      { markdown: `### ${messageHeading}:` },
+      { markdown: content, imageReferences },
     );
+    const generatedId = getGeneratedImageId(activitySteps);
+    addGeneratedImageReference(imageReferences, generatedId);
+    for (const file of fileMapping.get(id) ?? []) {
+      if (!isImageFile(file.name)) continue;
+      const url = imageUrl?.(file);
+      if (isGeneratedImageFile(file, generatedId)) {
+        addGeneratedImageReference(imageReferences, file.id, url);
+      } else {
+        const destination = encodeMarkdownImageDestination(
+          url ?? getScaledImageUrl(file.id, 200, 320),
+        );
+        markdownBlocks.push({ markdown: `![${file.name}](${destination})` });
+      }
+    }
   }
 
   markdownBlocks.push(

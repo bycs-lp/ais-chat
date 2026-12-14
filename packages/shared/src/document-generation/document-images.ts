@@ -1,9 +1,12 @@
+import { canvasToBlob, drawImageToCanvas } from '@shared/utils/canvas';
 import type { Nodes, Root } from 'mdast';
 import { visit } from 'unist-util-visit';
 
 const MAX_DOCUMENT_IMAGE_SIZE = 240;
 
-export type DocumentImageReferences = ReadonlyMap<string, string>;
+/** A URL is fetched as-is. A loader prepares a required, AI-marked image when referenced. */
+export type DocumentImageSource = string | (() => Promise<Blob>);
+export type DocumentImageReferences = ReadonlyMap<string, DocumentImageSource>;
 
 export function getMarkdownDefinitions(root: Root): ReadonlyMap<string, string> {
   const definitions = new Map<string, string>();
@@ -51,50 +54,39 @@ export type LoadedDocumentImage = {
   height: number;
 };
 
-// Scales images down to the page width and converts formats the document libraries can't embed.
-export async function loadDocumentImage(
-  url: string,
-  maxSize = MAX_DOCUMENT_IMAGE_SIZE,
-): Promise<LoadedDocumentImage> {
+async function fetchImageBlob(url: string) {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Failed to load image: ${response.status}`);
   }
+  return response.blob();
+}
 
-  const blob = await response.blob();
+// Scales images down to the page width and converts formats the document libraries can't embed.
+export async function loadDocumentImage(
+  source: DocumentImageSource,
+  maxSize = MAX_DOCUMENT_IMAGE_SIZE,
+): Promise<LoadedDocumentImage> {
+  const blob = await (typeof source === 'string' ? fetchImageBlob(source) : source());
   const bitmap = await createImageBitmap(blob);
-  const scale = Math.min(1, maxSize / bitmap.width, maxSize / bitmap.height);
-  const mimeType = blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-  const isEmbeddable = blob.type === 'image/png' || blob.type === 'image/jpeg';
-
-  if (scale === 1 && isEmbeddable) {
-    const result: LoadedDocumentImage = {
-      data: await blob.arrayBuffer(),
-      mimeType,
-      width: bitmap.width,
-      height: bitmap.height,
-    };
+  const { width, height } = bitmap;
+  const scale = Math.min(1, maxSize / width, maxSize / height);
+  if (scale === 1 && (blob.type === 'image/png' || blob.type === 'image/jpeg')) {
     bitmap.close();
-    return result;
+    return { data: await blob.arrayBuffer(), mimeType: blob.type, width, height };
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext('2d');
-  if (context === null) {
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = drawImageToCanvas(
+      bitmap,
+      Math.round(width * scale),
+      Math.round(height * scale),
+    ).canvas;
+  } finally {
     bitmap.close();
-    throw new Error('Failed to create image canvas context');
   }
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-
-  const png = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => (result === null ? reject(new Error('Failed to encode image')) : resolve(result)),
-      'image/png',
-    );
-  });
+  const png = await canvasToBlob(canvas);
   return {
     data: await png.arrayBuffer(),
     mimeType: 'image/png',

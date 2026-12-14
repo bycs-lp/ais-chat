@@ -36,5 +36,5 @@ export async function createGeneratedDocumentBlob(
   }
 
   const { markdownToDocxBlob } = await import('./docx/docx-builder');
-  return markdownToDocxBlob({ markdownBlocks: [{ markdown: content }] }, { imageReferences });
+  return markdownToDocxBlob({ markdownBlocks: [{ markdown: content, imageReferences }] });
 }
