@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   isWebSearchEnabledForEntityMock: vi.fn(),
   constructChatSystemPromptMock: vi.fn(),
   getModelAndApiKeyWithResultMock: vi.fn(),
+  getImageModelsWithDefaultMock: vi.fn(),
   getAuxiliaryModelMock: vi.fn(),
   getSafetyModelMock: vi.fn(),
   getChatModelSelectionMock: vi.fn(),
@@ -97,6 +98,10 @@ vi.mock('./websearch', () => ({
 
 vi.mock('@ais-chat/ai-core/chat/safety', () => ({
   checkTextInputSafety: mocks.checkTextInputSafetyMock,
+}));
+
+vi.mock('@shared/image-generation/image-generation-service', () => ({
+  getImageModelsWithDefault: mocks.getImageModelsWithDefaultMock,
 }));
 
 vi.mock('@shared/users/usage', () => ({
@@ -220,6 +225,7 @@ const safetyModel = {
 const conversation = {
   id: 'conversation-1',
   name: 'Existing conversation',
+  type: 'chat',
 };
 
 const conversationObject = {
@@ -306,6 +312,7 @@ beforeEach(() => {
       throw new Error(`Unexpected model id: ${modelId}`);
     },
   );
+  mocks.getImageModelsWithDefaultMock.mockResolvedValue({});
   mocks.getAuxiliaryModelMock.mockResolvedValue(auxiliaryModel);
   mocks.getSafetyModelMock.mockResolvedValue(safetyModel);
   mocks.getChatModelSelectionMock.mockImplementation(
@@ -491,6 +498,81 @@ describe('sendChatMessage', () => {
     );
   });
 
+  it.each([
+    { type: 'chat', enabled: true, model: { id: 'image' }, expected: true },
+    { type: 'chat', enabled: true, model: undefined, expected: false },
+    { type: 'chat', enabled: false, model: { id: 'image' }, expected: false },
+    { type: 'image-generation', enabled: true, model: { id: 'image' }, expected: false },
+  ])(
+    'offers the image model for $type, toggle=$enabled, model=$model',
+    async ({ type, enabled, model, expected }) => {
+      const { sendChatMessage } = await import('./chat-service');
+      const user = createUser();
+      user.federalState.featureToggles.isImageGenerationEnabled = enabled;
+      mocks.dbGetOrCreateConversationMock.mockResolvedValue({ ...conversation, type });
+      mocks.getImageModelsWithDefaultMock.mockResolvedValue({ defaultImageModel: model });
+      const result = await sendChatMessage({
+        conversationId: conversation.id,
+        messages,
+        modelId: mainModel.id,
+        user,
+      });
+      await collectStream(result.stream);
+      expect(mocks.getImageModelsWithDefaultMock).toHaveBeenCalledTimes(
+        type === 'chat' && enabled ? 1 : 0,
+      );
+      expect(mocks.buildToolsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ imageModel: expected ? model : undefined }),
+      );
+    },
+  );
+
+  it.each(['complete', 'error'])('keeps billed usage if linking fails on %s', async (outcome) => {
+    mocks.linkFilesToConversationMock.mockRejectedValueOnce(new Error('Link failed'));
+    mocks.runAgentLoopMock.mockImplementationOnce(
+      ({ onToolResult, onComplete, onError }: Parameters<typeof runAgentLoop>[0]) => {
+        onToolResult?.({
+          name: 'generate_image',
+          toolCallId: 'generate',
+          result: { fileId: 'file_generated' } as object,
+        });
+        const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        const image = {
+          modelId: 'image',
+          provider: 'mock',
+          modelName: 'image',
+          usage,
+          priceInCents: 7,
+        };
+        const billed = { usage, priceInCents: 7, modelUsages: [image] };
+        if (outcome === 'error') return onError(new Error('Chat failed'), billed);
+        onComplete({
+          ...billed,
+          modelId: mainModel.id,
+          agentLoopMessages: [{ role: 'assistant', content: 'Done' }],
+        });
+      },
+    );
+
+    const { sendChatMessage } = await import('./chat-service');
+    const result = await sendChatMessage({
+      conversationId: conversation.id,
+      messages,
+      modelId: mainModel.id,
+      user: createUser(),
+    });
+    await collectStream(result.stream);
+
+    expect(mocks.linkFilesToConversationMock).toHaveBeenCalledExactlyOnceWith({
+      conversationMessageId: result.messageId,
+      conversationId: conversation.id,
+      fileIds: ['file_generated'],
+    });
+    expect(mocks.dbInsertConversationUsageMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ modelId: 'image', costsInCent: 7 }),
+    );
+  });
+
   it('persists usage that was already billed when the generation fails', async () => {
     mocks.runAgentLoopMock.mockImplementationOnce(
       ({ onError }: Parameters<typeof runAgentLoop>[0]) => {
@@ -659,6 +741,7 @@ describe('sendChatMessage', () => {
       user: expect.anything(),
     });
     expect(mocks.getCharacterForChatSessionMock).not.toHaveBeenCalled();
+    expect(mocks.getImageModelsWithDefaultMock).not.toHaveBeenCalled();
   });
 
   it('throws when conversation context ids do not match', async () => {

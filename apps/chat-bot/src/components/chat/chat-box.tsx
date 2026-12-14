@@ -4,6 +4,7 @@ import { utils } from '@shared/utils';
 import { useTranslations } from 'next-intl';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
+import { getGeneratedImageId } from '@/types/ai-activity';
 import { type ChatStatus, type UIMessage } from '@/types/chat';
 import { TOOL_NAMES } from '@/types/tool-names';
 import { replacePlotBlocks } from '@/utils/code-blocks';
@@ -16,6 +17,7 @@ import useBreakpoints from '../hooks/use-breakpoints';
 import { AiActivityPanel } from './activity/ai-activity';
 import DisplayFileAttachment from './display-file-attachment';
 import { GeneratedDocumentAttachment } from './document/generated-document-attachment';
+import { AnswerMarkdown } from './generated-image';
 import MarkdownDisplay from './markdown-display';
 import { MessageActions } from './message-actions';
 import MessageImageAttachment, { type MessageFileModel } from './message-image-attachment';
@@ -257,9 +259,16 @@ export function ChatBox({
 
   const showMessageText = !isAssistantSpeechOnly || isTextVisible;
 
+  const generatedImageId = getGeneratedImageId(activitySteps);
   const messageContent = (
     <PlotStreamingContext.Provider value={status === 'streaming' && isLastNonUser}>
-      <MarkdownDisplay contentRef={markdownRef}>{message.content}</MarkdownDisplay>
+      {generatedImageId ? (
+        <AnswerMarkdown contentRef={markdownRef} generatedImageId={generatedImageId}>
+          {message.content}
+        </AnswerMarkdown>
+      ) : (
+        <MarkdownDisplay contentRef={markdownRef}>{message.content}</MarkdownDisplay>
+      )}
       <SelectionBarrier />
     </PlotStreamingContext.Provider>
   );

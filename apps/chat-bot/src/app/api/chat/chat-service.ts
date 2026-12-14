@@ -36,6 +36,7 @@ import type {
 } from '@shared/db/schema';
 import type { ConversationMessageModel } from '@shared/db/types';
 import { ForbiddenError, NotFoundError } from '@shared/error';
+import { getImageModelsWithDefault } from '@shared/image-generation/image-generation-service';
 import {
   getLearningScenarioForChatSession,
   getLearningScenarioForExistingConversation,
@@ -50,6 +51,7 @@ import { userHasReachedTokenPointsLimit } from '@shared/users/usage';
 
 import { UserAndContext } from '@/auth/types';
 import { ChatMessage, SendMessageResult } from '@/types/chat';
+import { TOOL_NAMES } from '@/types/tool-names';
 import { convertMessageModelToMessage } from '@/utils/chat/messages';
 import { deepEqual } from '@/utils/object';
 import { createTextStream } from '@/utils/streaming';
@@ -417,6 +419,13 @@ export async function sendChatMessage({
 
   const { stream, signal: generationSignal, update, done, error: streamError } = createTextStream();
 
+  const isNormalChat =
+    activeConversation.type === 'chat' && !characterId && !learningScenarioId && !assistantId;
+  const imageModels =
+    isNormalChat && user.federalState.featureToggles.isImageGenerationEnabled
+      ? await getImageModelsWithDefault(user.federalState.id)
+      : undefined;
+
   const tools = buildTools({
     user,
     characterId,
@@ -430,8 +439,10 @@ export async function sendChatMessage({
     allowWebTools,
     modelSelection,
     apiKeyId,
+    imageModel: imageModels?.defaultImageModel,
   });
   const aiActivity = createAiActivityStream(update);
+  let generatedImageId: string | undefined;
 
   // Build system prompt
   const systemPrompt = constructChatSystemPrompt({
@@ -496,19 +507,9 @@ export async function sendChatMessage({
     );
   }
 
-  async function persistAssistantMessage({
-    usage,
-    priceInCents,
-    agentLoopMessages,
-    modelUsages,
-    reasoningSummary,
-  }: {
-    usage: TokenUsage;
-    priceInCents: number;
-    agentLoopMessages: AiCoreMessage[];
-    modelUsages: ModelUsage[];
-    reasoningSummary?: string;
-  }) {
+  async function persistAssistantMessage(agentLoopMessages: AiCoreMessage[]) {
+    aiActivity.finish();
+    const reasoningSummary = aiActivity.getReasoningSummary();
     const finalMessageIndex = agentLoopMessages.length - 1;
     // Persist tool call/result messages and the final assistant message in one query
     const messagesToInsert = agentLoopMessages.map((msg, index) => ({
@@ -529,6 +530,8 @@ export async function sendChatMessage({
 
     await dbInsertChatContentBatch(messagesToInsert);
 
+    await linkGeneratedImage();
+
     if (messages.length <= 2 || activeConversation.name === null) {
       const chatTitle = await getChatTitle({
         modelId: auxiliaryModel.id,
@@ -541,8 +544,17 @@ export async function sendChatMessage({
         userId: user.id,
       });
     }
+  }
 
-    await persistUsage({ usage, priceInCents, modelUsages });
+  async function linkGeneratedImage() {
+    if (generatedImageId === undefined) {
+      return;
+    }
+    await linkFilesToConversation({
+      fileIds: [generatedImageId],
+      conversationMessageId: assistantMessageId,
+      conversationId: activeConversation.id,
+    });
   }
 
   async function persistEmptyAssistantMessage() {
@@ -556,6 +568,7 @@ export async function sendChatMessage({
       conversationId: activeConversation.id,
       isLegacyAggregatedContent: false,
     });
+    await linkGeneratedImage();
   }
 
   runAgentLoop({
@@ -570,17 +583,21 @@ export async function sendChatMessage({
     },
     onReasoningSummary: aiActivity.onReasoningSummary,
     onToolCalls: aiActivity.onToolCalls,
-    onToolResult: aiActivity.onToolResult,
-    onComplete: async ({ usage, priceInCents, modelUsages, agentLoopMessages }) => {
+    onToolResult: (event) => {
+      const { name, result } = event;
+      if (
+        name === TOOL_NAMES.generateImage &&
+        'fileId' in result &&
+        typeof result.fileId === 'string'
+      ) {
+        generatedImageId = result.fileId;
+      }
+      aiActivity.onToolResult(event);
+    },
+    onComplete: async (result) => {
       try {
-        aiActivity.finish();
-        await persistAssistantMessage({
-          usage,
-          priceInCents,
-          modelUsages,
-          agentLoopMessages,
-          reasoningSummary: aiActivity.getReasoningSummary(),
-        });
+        // The API key was already charged, even if saving or linking the reply fails.
+        await persistAssistantMessage(result.agentLoopMessages).finally(() => persistUsage(result));
         done();
       } catch (error) {
         logError('Error during agent loop completion:', error);
@@ -589,10 +606,9 @@ export async function sendChatMessage({
     },
     onError: async (error: Error, billedUsage) => {
       try {
-        await persistEmptyAssistantMessage();
-        await persistUsage(billedUsage);
+        await persistEmptyAssistantMessage().finally(() => persistUsage(billedUsage));
       } catch (persistenceError) {
-        logError('Error persisting failed agent loop usage:', persistenceError);
+        logError('Error saving failed reply or usage', persistenceError);
       } finally {
         streamError(error);
       }

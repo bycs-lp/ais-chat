@@ -17,6 +17,7 @@ export const AI_ACTIVITY_TOOL_NAMES = [
   TOOL_NAMES.createPlot,
   TOOL_NAMES.generateDocument,
   TOOL_NAMES.listModels,
+  TOOL_NAMES.generateImage,
 ] as const;
 
 export type AiActivityToolName = (typeof AI_ACTIVITY_TOOL_NAMES)[number];
@@ -46,6 +47,7 @@ export const aiActivityStepSchema = z.discriminatedUnion('kind', [
     result: z.string().optional(),
     links: z.array(aiActivityLinkSchema).optional(),
     document: aiActivityDocumentSchema.optional(),
+    generatedImageId: z.string().optional(),
     failed: z.boolean().optional(),
   }),
 ]);
@@ -57,4 +59,14 @@ export type AiActivityToolStep = Extract<AiActivityStep, { kind: 'tool' }>;
 
 export function isAiActivityToolName(name: string): name is AiActivityToolName {
   return AI_ACTIVITY_TOOL_NAMES.includes(name as AiActivityToolName);
+}
+
+/** The successful image tool result of this answer, both live and after a reload. */
+export function getGeneratedImageId(steps: AiActivityStep[] | undefined): string | undefined {
+  for (const step of steps ?? []) {
+    if (step.kind === 'tool' && step.tool === TOOL_NAMES.generateImage && step.generatedImageId) {
+      return step.generatedImageId;
+    }
+  }
+  return undefined;
 }
