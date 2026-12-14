@@ -148,6 +148,13 @@
       "when": 1795691146501,
       "tag": "0020_jsonb_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797271043507,
+      "tag": "0021_remove_legacy_direct_provider_columns",
+      "breakpoints": true
     }
   ]
 }

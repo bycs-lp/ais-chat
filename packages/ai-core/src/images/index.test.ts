@@ -57,7 +57,6 @@ describe('generateImageWithBilling', () => {
   const mockModel: AiModel = {
     id: 'model-123',
     name: 'test-model',
-    provider: 'ionos',
     priceMetadata: {
       type: 'image',
       pricePerImageInCent: 50,
@@ -97,7 +96,7 @@ describe('generateImageWithBilling', () => {
     );
     expect(result).toEqual({
       ...mockImageResponse,
-      provider: mockModel.provider,
+      provider: 'bifrost',
       modelName: mockModel.name,
       priceInCents: 50,
     });

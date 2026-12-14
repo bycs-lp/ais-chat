@@ -95,8 +95,6 @@ describe('constructBifrostImageGenerationFn', () => {
     const model = {
       id: 'model-bifrost-image',
       name: 'image-model',
-      provider: 'bifrost',
-      setting: { provider: 'azure', apiKey: 'unused', baseUrl: 'unused' },
     } as AiModel;
 
     const generateImage = constructBifrostImageGenerationFn(model);
@@ -150,8 +148,6 @@ describe('constructBifrostImageGenerationFn', () => {
     const model = {
       id: 'model-bifrost-image',
       name: 'image-model',
-      provider: 'bifrost',
-      setting: { provider: 'azure', apiKey: 'unused', baseUrl: 'unused' },
     } as AiModel;
 
     const generateImage = constructBifrostImageGenerationFn(model);
@@ -182,8 +178,6 @@ describe('constructBifrostImageGenerationFn', () => {
     const model = {
       id: 'model-bifrost-image',
       name: 'image-model',
-      provider: 'bifrost',
-      setting: { provider: 'azure', apiKey: 'unused', baseUrl: 'unused' },
     } as AiModel;
 
     const generateImage = constructBifrostImageGenerationFn(model);
@@ -211,16 +205,14 @@ describe('constructBifrostImageGenerationFn', () => {
 
     const model = {
       id: 'model-bifrost-image',
-      name: 'anthropic/claude-3-5-sonnet-v2@20241022',
-      provider: 'bifrost',
-      setting: { provider: 'google', projectId: 'project', location: 'europe-west3' },
+      name: 'org/image-model',
     } as AiModel;
 
     const generateImage = constructBifrostImageGenerationFn(model);
     await generateImage({ prompt: 'a cat', model: model.name });
 
     expect(generateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'anthropic/claude-3-5-sonnet-v2@20241022' }),
+      expect.objectContaining({ model: 'org/image-model' }),
     );
   });
 
@@ -244,8 +236,6 @@ describe('constructBifrostImageGenerationFn', () => {
     const model = {
       id: 'model-bifrost-image',
       name: 'image-model',
-      provider: 'bifrost',
-      setting: { provider: 'azure', apiKey: 'unused', baseUrl: 'unused' },
     } as AiModel;
 
     const generateImage = constructBifrostImageGenerationFn(model);
@@ -262,8 +252,6 @@ describe('constructBifrostImageGenerationFn', () => {
     const model = {
       id: 'model-bifrost-image',
       name: 'image-model',
-      provider: 'bifrost',
-      setting: { provider: 'azure', apiKey: 'unused', baseUrl: 'unused' },
     } as AiModel;
 
     const successfulEditResponse = {
