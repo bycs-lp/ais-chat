@@ -299,8 +299,9 @@ export function ChatBox({
             toolCallId={id}
             document={document}
             fileName={fileName}
-            fileMapping={fileMapping}
-            messageFileMapping={messageFileMapping}
+            persistedFilesByMessage={fileMapping}
+            previewFilesByMessage={messageFileMapping}
+            generatedImageId={generatedImageId}
             documentSource={documentSource}
           />
         ))}

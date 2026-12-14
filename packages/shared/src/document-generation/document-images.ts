@@ -2,7 +2,7 @@ import { canvasToBlob, drawImageToCanvas } from '@shared/utils/canvas';
 import type { Nodes, Root } from 'mdast';
 import { visit } from 'unist-util-visit';
 
-const MAX_DOCUMENT_IMAGE_SIZE = 240;
+import { DOCUMENT_IMAGE_SIZE } from './constants';
 
 /** A URL is fetched as-is. A loader prepares a required, AI-marked image when referenced. */
 export type DocumentImageSource = string | (() => Promise<Blob>);
@@ -23,13 +23,11 @@ export function getMarkdownImageUrl(node: Nodes, definitions: ReadonlyMap<string
 }
 
 // Get all image targets used in the Markdown, so only those uploads are loaded.
-export function getReferencedImageSources(root: Root) {
+export function getReferencedImageSources(root: Root, definitions = getMarkdownDefinitions(root)) {
   const sources = new Set<string>();
-  visit(root, 'image', (node) => {
-    sources.add(node.url);
-  });
-  visit(root, 'definition', (node) => {
-    sources.add(node.url);
+  visit(root, (node) => {
+    const url = getMarkdownImageUrl(node, definitions);
+    if (url !== undefined) sources.add(url);
   });
   return sources;
 }
@@ -65,7 +63,7 @@ async function fetchImageBlob(url: string) {
 // Scales images down to the page width and converts formats the document libraries can't embed.
 export async function loadDocumentImage(
   source: DocumentImageSource,
-  maxSize = MAX_DOCUMENT_IMAGE_SIZE,
+  maxSize = DOCUMENT_IMAGE_SIZE,
 ): Promise<LoadedDocumentImage> {
   const blob = await (typeof source === 'string' ? fetchImageBlob(source) : source());
   const bitmap = await createImageBitmap(blob);

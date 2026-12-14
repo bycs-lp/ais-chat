@@ -25,3 +25,9 @@ Read-aloud uses the image description at its position in the answer, defaulting 
 
 Message and conversation downloads embed each reply's own marked image at its Markdown position.
 An earlier image used as input stays in its original reply.
+
+## Generated documents
+
+The document tool can reference images from the whole conversation. DOCX, PDF, PPTX and HTML
+renderers load only referenced images and bake the AI marker into generated images before resizing.
+See [Document generation](document-generation.md).
