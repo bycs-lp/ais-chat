@@ -1,9 +1,23 @@
-import type { Root } from 'mdast';
+import type { Nodes, Root } from 'mdast';
 import { visit } from 'unist-util-visit';
 
 const MAX_DOCUMENT_IMAGE_SIZE = 240;
 
 export type DocumentImageReferences = ReadonlyMap<string, string>;
+
+export function getMarkdownDefinitions(root: Root): ReadonlyMap<string, string> {
+  const definitions = new Map<string, string>();
+  visit(root, 'definition', (node) => {
+    // CommonMark uses the first definition when a label appears more than once.
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+  });
+  return definitions;
+}
+
+export function getMarkdownImageUrl(node: Nodes, definitions: ReadonlyMap<string, string>) {
+  if (node.type === 'image') return node.url;
+  if (node.type === 'imageReference') return definitions.get(node.identifier);
+}
 
 // Get all image targets used in the Markdown, so only those uploads are loaded.
 export function getReferencedImageSources(root: Root) {

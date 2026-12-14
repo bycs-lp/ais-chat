@@ -72,6 +72,19 @@ describe('generated images in Markdown', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:baked');
   });
 
+  it('keeps the source and fallback alt available for copy while the image is hidden', async () => {
+    vi.mocked(bakeAiBadge).mockReturnValue(new Promise(() => {}));
+    await renderAnswer();
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toBe('');
+    const marker = container.querySelector<HTMLElement>('[data-generated-image-source]');
+    expect(marker?.dataset).toMatchObject({
+      generatedImageSource: getScaledImageUrl('file_abc'),
+      generatedImageAlt: 'Generiertes Bild',
+    });
+  });
+
   it('shows accessible text if marking fails', async () => {
     vi.mocked(bakeAiBadge).mockRejectedValue(new Error('canvas unavailable'));
     await renderAnswer();

@@ -7,6 +7,7 @@ import type { Ref } from 'react';
 
 import { MAX_SCALED_IMAGE_DIMENSION } from '@/const';
 import { getScaledImageUrl } from '@/utils/files/scaled-image';
+import { getGeneratedImageAlt } from '@/utils/images/generated-image-alt';
 
 import { useBadgedImage } from '../hooks/use-badged-image';
 import MarkdownDisplay from './markdown-display';
@@ -30,14 +31,15 @@ export function AnswerMarkdown({
       contentRef={contentRef}
       renderImage={({ src, alt }) => {
         if (src !== getDocumentAttachmentReference(generatedImageId)) return null;
-        const description = alt?.trim().slice(0, 200) || t('generated-image-alt');
+        const description = getGeneratedImageAlt(alt, t('generated-image-alt'));
         return (
-          <span>
+          <span data-generated-image-source={source} data-generated-image-alt={description}>
             {markedUrl === null && description}
             {markedUrl && (
               <Image
                 src={markedUrl}
                 alt={description}
+                data-generated-image=""
                 width={MAX_SCALED_IMAGE_DIMENSION}
                 height={MAX_SCALED_IMAGE_DIMENSION}
                 className="my-4 block h-auto w-[270px] max-w-full rounded-enterprise-md"

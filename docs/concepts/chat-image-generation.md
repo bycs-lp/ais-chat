@@ -15,3 +15,8 @@ on the generated prompt and reference images, as specified in the [scope](../../
    in AI activity. The model places the image using `![description](attachment://<fileId>)`.
 4. The original stays unmarked for future edits. The authenticated image route supplies the original
    to the client, which adds the AI marker to the displayed copy.
+
+## Copy and read-aloud
+
+Rich copy includes the marked image even in speech-only mode. Plain text keeps the surrounding text.
+Read-aloud uses the image description at its position in the answer, defaulting to “Generiertes Bild”.

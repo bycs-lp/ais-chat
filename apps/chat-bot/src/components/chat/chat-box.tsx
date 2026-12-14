@@ -7,10 +7,10 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { getGeneratedImageId } from '@/types/ai-activity';
 import { type ChatStatus, type UIMessage } from '@/types/chat';
 import { TOOL_NAMES } from '@/types/tool-names';
-import { replacePlotBlocks } from '@/utils/code-blocks';
 import type { SharedChatDocumentContext } from '@/utils/document-generation';
 import { getChatReplyHtml } from '@/utils/files/chat-clipboard';
 import { isImageFile } from '@/utils/files/generic';
+import { getMessageActionText } from '@/utils/message-action-text';
 import { cn } from '@/utils/tailwind';
 
 import useBreakpoints from '../hooks/use-breakpoints';
@@ -175,13 +175,17 @@ export function ChatBox({
   const margin =
     allFiles !== undefined || userWebSources.length > 0 || AiActivity !== null ? 'm-0 mt-4' : 'm-4';
 
-  // Short description instead of the raw plot JSON for copy, read-aloud and audio.
-  const plainText = useMemo(
+  const generatedImageId = getGeneratedImageId(activitySteps);
+  const { copy: plainText, speech: speechText } = useMemo(
     () =>
-      replacePlotBlocks(message.content, (title) =>
-        title ? tCommon('plot.description', { title }) : tCommon('plot.label'),
+      getMessageActionText(
+        message.content,
+        (title) => (title ? tCommon('plot.description', { title }) : tCommon('plot.label')),
+        generatedImageId === undefined
+          ? undefined
+          : { id: generatedImageId, fallbackAlt: tCommon('generated-image-alt') },
       ),
-    [message.content, tCommon],
+    [message.content, generatedImageId, tCommon],
   );
 
   const isAssistantSpeechOnly = message.role === 'assistant' && speechOnly;
@@ -247,7 +251,7 @@ export function ChatBox({
       <AudioPlayer
         key={speechVoice ?? ''}
         isSpeechModelEnabled={isSpeechModelEnabled}
-        text={plainText}
+        text={speechText}
         isInitialMessage={isInitialMessage}
         isGenerating={isLastNonUser && status === 'streaming'}
         generateSpeechStreamFn={generateSpeechStreamFn}
@@ -258,8 +262,9 @@ export function ChatBox({
     ) : null;
 
   const showMessageText = !isAssistantSpeechOnly || isTextVisible;
+  // Rich copy needs the rendered image even when speech-only mode hides the answer.
+  const keepImageForCopy = generatedImageId !== undefined && actionsVisible;
 
-  const generatedImageId = getGeneratedImageId(activitySteps);
   const messageContent = (
     <PlotStreamingContext.Provider value={status === 'streaming' && isLastNonUser}>
       {generatedImageId ? (
@@ -316,7 +321,9 @@ export function ChatBox({
                 message.role === 'assistant' && 'w-full min-w-0',
               )}
             >
-              {showMessageText && messageContent}
+              {showMessageText
+                ? messageContent
+                : keepImageForCopy && <div hidden>{messageContent}</div>}
               {maybeGeneratedDocuments}
               {maybeAudioPlayer}
               {maybeShowMessageIcons}
